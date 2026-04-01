@@ -1,0 +1,1163 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MediaPipe Hand Tracking Video Controller</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --bg: #0b0b0c;
+      --panel: rgba(20, 20, 22, 0.78);
+      --panel-border: rgba(255, 255, 255, 0.08);
+      --text: #f5f5f5;
+      --muted: rgba(255, 255, 255, 0.62);
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, Arial, sans-serif;
+      overflow: hidden;
+    }
+
+    #app {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      background: radial-gradient(circle at 50% 30%, #1c1c1f 0%, #09090a 60%, #050506 100%);
+    }
+
+    canvas#stage {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    video#webcam {
+      position: fixed;
+      right: 28px;
+      bottom: 28px;
+      width: 360px;
+      border-radius: 18px;
+      opacity: 1;
+      z-index: 30;
+      transform: scaleX(-1);
+      border: 1px solid rgba(255,255,255,0.14);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.35);
+      background: #000;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      display: none;
+    }
+
+    .sidebar {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      bottom: 20px;
+      width: 320px;
+      z-index: 20;
+      border-radius: 26px;
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(16px);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+      padding: 20px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .sidebar-header {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 2px 2px 0;
+    }
+
+    .sidebar-title {
+      color: #fff;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+      line-height: 1.1;
+    }
+
+    .card {
+      border-radius: 16px;
+      background: rgba(255,255,255,0.035);
+      border: 1px solid rgba(255,255,255,0.06);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .control {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .control-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 11px;
+    }
+
+    .control-head span:last-child {
+      color: var(--muted);
+      min-width: 40px;
+      text-align: right;
+    }
+
+    button {
+      appearance: none;
+      border: 1px solid rgba(255,255,255,0.08);
+      background: rgba(255,255,255,0.08);
+      color: var(--text);
+      border-radius: 14px;
+      padding: 8px 10px;
+      font-size: 11px;
+      cursor: pointer;
+      transition: 0.18s ease;
+    }
+
+    button:hover {
+      background: rgba(255,255,255,0.13);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.12);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff;
+      border: none;
+      cursor: pointer;
+    }
+
+    .footer {
+      margin-top: auto;
+      border-radius: 16px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.05);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .status {
+      font-size: 11px;
+      color: rgba(255,255,255,0.9);
+      line-height: 1.55;
+      white-space: pre-line;
+    }
+
+    @media (max-width: 980px) {
+      .sidebar-title {
+        font-size: 18px;
+      }
+
+      .sidebar {
+        width: 180px;
+      }
+
+      video#webcam {
+        width: 240px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="sidebar-title">Project:Hailmary [Rocky]</div>
+      </div>
+
+      <div class="card">
+        <div class="section-title">Controls</div>
+
+        <label class="control">
+          <div class="control-head"><span>Smoothing</span><span id="smoothValue">0.10</span></div>
+          <input id="smoothRange" type="range" min="0.03" max="0.35" step="0.01" value="0.10" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Sensitivity</span><span id="sensitivityValue">1.20</span></div>
+          <input id="sensitivityRange" type="range" min="0.5" max="2.5" step="0.01" value="1.2" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Min Raise</span><span id="minRaiseValue">0.05</span></div>
+          <input id="minRaiseRange" type="range" min="0.00" max="0.30" step="0.01" value="0.05" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Max Progress</span><span id="maxProgressValue">1.00</span></div>
+          <input id="maxProgressRange" type="range" min="0.30" max="1.00" step="0.01" value="1.00" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Trigger Level</span><span id="triggerLevelValue">0.64</span></div>
+          <input id="triggerLevelRange" type="range" min="0.40" max="0.95" step="0.01" value="0.64" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Cooldown</span><span id="cooldownValue">320</span></div>
+          <input id="cooldownRange" type="range" min="120" max="1200" step="10" value="320" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Transition Offset</span><span id="transitionOffsetValue">0.042</span></div>
+          <input id="transitionOffsetRange" type="range" min="0.000" max="0.120" step="0.002" value="0.042" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Blend 12</span><span id="blend12Value">220</span></div>
+          <input id="blend12Range" type="range" min="80" max="500" step="10" value="220" />
+        </label>
+
+        <label class="control">
+          <div class="control-head"><span>Blend 21</span><span id="blend21Value">260</span></div>
+          <input id="blend21Range" type="range" min="80" max="600" step="10" value="260" />
+        </label>
+
+        <button id="resetBtn" type="button">Reset Motion</button>
+      </div>
+
+      <div class="footer">
+        <div class="section-title">Status</div>
+        <div class="status" id="stats">initializing...</div>
+      </div>
+    </aside>
+
+    <video id="sourceVideo" playsinline muted preload="auto" style="display:none"></video>
+    <video id="motion2Video" playsinline muted preload="auto" style="display:none"></video>
+    <video id="transition12Video" playsinline muted preload="auto" style="display:none"></video>
+    <video id="transition21Video" playsinline muted preload="auto" style="display:none"></video>
+    <video id="webcam" autoplay playsinline muted></video>
+    <canvas id="webcamOverlay"></canvas>
+    <canvas id="stage"></canvas>
+  </div>
+
+  <script type="module">
+    import { HandLandmarker, FilesetResolver } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm';
+
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+    const webcamOverlay = document.getElementById('webcamOverlay');
+    const webcamOverlayCtx = webcamOverlay.getContext('2d');
+
+    const webcam = document.getElementById('webcam');
+    const sourceVideo = document.getElementById('sourceVideo');
+    const motion2Video = document.getElementById('motion2Video');
+    const transition12Video = document.getElementById('transition12Video');
+    const transition21Video = document.getElementById('transition21Video');
+    const frozenFrameCanvas = document.createElement('canvas');
+    const frozenFrameCtx = frozenFrameCanvas.getContext('2d');
+
+    const stats = document.getElementById('stats');
+    const resetBtn = document.getElementById('resetBtn');
+
+    const smoothRange = document.getElementById('smoothRange');
+    const sensitivityRange = document.getElementById('sensitivityRange');
+    const minRaiseRange = document.getElementById('minRaiseRange');
+    const maxProgressRange = document.getElementById('maxProgressRange');
+    const triggerLevelRange = document.getElementById('triggerLevelRange');
+    const cooldownRange = document.getElementById('cooldownRange');
+    const transitionOffsetRange = document.getElementById('transitionOffsetRange');
+    const blend12Range = document.getElementById('blend12Range');
+    const blend21Range = document.getElementById('blend21Range');
+
+    const smoothValue = document.getElementById('smoothValue');
+    const sensitivityValue = document.getElementById('sensitivityValue');
+    const minRaiseValue = document.getElementById('minRaiseValue');
+    const maxProgressValue = document.getElementById('maxProgressValue');
+    const triggerLevelValue = document.getElementById('triggerLevelValue');
+    const cooldownValue = document.getElementById('cooldownValue');
+    const transitionOffsetValue = document.getElementById('transitionOffsetValue');
+    const blend12Value = document.getElementById('blend12Value');
+    const blend21Value = document.getElementById('blend21Value');
+
+    function syncLabels() {
+      smoothValue.textContent = Number(smoothRange.value).toFixed(2);
+      sensitivityValue.textContent = Number(sensitivityRange.value).toFixed(2);
+      minRaiseValue.textContent = Number(minRaiseRange.value).toFixed(2);
+      maxProgressValue.textContent = Number(maxProgressRange.value).toFixed(2);
+      triggerLevelValue.textContent = Number(triggerLevelRange.value).toFixed(2);
+      cooldownValue.textContent = String(Number(cooldownRange.value));
+      transitionOffsetValue.textContent = Number(transitionOffsetRange.value).toFixed(3);
+      blend12Value.textContent = String(Number(blend12Range.value));
+      blend21Value.textContent = String(Number(blend21Range.value));
+    }
+
+    [
+      smoothRange,
+      sensitivityRange,
+      minRaiseRange,
+      maxProgressRange,
+      triggerLevelRange,
+      cooldownRange,
+      transitionOffsetRange,
+      blend12Range,
+      blend21Range
+    ].forEach((el) => {
+      el.addEventListener('input', syncLabels);
+    });
+    syncLabels();
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+    window.addEventListener('resize', resizeWebcamOverlay);
+
+    const state = {
+      latestHands: [],
+      latestLandmarks: null,
+      handDetected: false,
+      targetProgress: 0,
+      smoothProgress: 0,
+      rawRaise: 0,
+      fistCloseConfidence: 0,
+      lastWebcamTime: -1,
+      ready: false,
+      sourceReady: false,
+      motion2Ready: false,
+      transition12Ready: false,
+      transition21Ready: false,
+      isSeeking: false,
+      rafPending: false,
+      mode: 'motion1', // motion1 | transition12 | transition12Hold | transition21 | transition21Hold | motion2Reverse
+      motion2Triggered: false,
+      motion2CooldownUntil: 0,
+      lastMotion2TriggerAt: 0,
+      transitionBlendStartedAt: 0,
+      transition12BlendReadyAt: 0,
+      transition21BlendReadyAt: 0,
+      transitionPlaybackStartedAt: 0,
+      hasFrozenSourceFrame: false,
+      reversePlaybackStartedAt: 0,
+      reversePlaybackFromTime: 0,
+      holdRaiseBaseline: 0,
+      holdTiltBaseline: 0,
+      transition21HoldStartedAt: 0,
+      transition21RaiseBaseline: 0,
+      transition21TiltBaseline: 0,
+      debug: { wristY: 0, middleY: 0 }
+    };
+
+    sourceVideo.src = 'motion.mp4';
+    sourceVideo.loop = false;
+    sourceVideo.muted = true;
+    sourceVideo.preload = 'auto';
+    sourceVideo.pause();
+
+    motion2Video.src = 'motion2.mp4';
+    motion2Video.loop = false;
+    motion2Video.muted = true;
+    motion2Video.preload = 'auto';
+    motion2Video.pause();
+
+    transition12Video.src = 'transition12.mp4';
+    transition12Video.loop = false;
+    transition12Video.muted = true;
+    transition12Video.preload = 'auto';
+    transition12Video.pause();
+
+    transition21Video.src = 'transition21.mp4';
+    transition21Video.loop = false;
+    transition21Video.muted = true;
+    transition21Video.preload = 'auto';
+    transition21Video.pause();
+
+    sourceVideo.load();
+    motion2Video.load();
+    transition12Video.load();
+    transition21Video.load();
+
+    sourceVideo.addEventListener('loadedmetadata', async () => {
+      state.sourceReady = true;
+      await seekVideo(sourceVideo, 0);
+    });
+
+    motion2Video.addEventListener('canplaythrough', () => {
+      state.motion2Ready = true;
+    }, { once: true });
+
+    transition12Video.addEventListener('canplaythrough', () => {
+      state.transition12Ready = true;
+    }, { once: true });
+
+    transition21Video.addEventListener('canplaythrough', () => {
+      state.transition21Ready = true;
+    }, { once: true });
+
+    sourceVideo.addEventListener('error', () => {
+      stats.textContent = 'motion.mp4 파일을 HTML과 같은 폴더에 넣어줘.';
+    });
+
+    motion2Video.addEventListener('error', () => {
+      console.warn('motion2.mp4 load failed');
+    });
+
+    transition12Video.addEventListener('error', () => {
+      console.warn('transition12.mp4 load failed');
+    });
+
+    transition21Video.addEventListener('error', () => {
+      console.warn('transition21.mp4 load failed');
+    });
+
+    transition12Video.addEventListener('ended', async () => {
+      if (state.mode !== 'transition12') return;
+
+      motion2Video.pause();
+      await seekVideo(transition12Video, Math.max(0, transition12Video.duration - 0.001));
+      await seekVideo(motion2Video, Math.max(0, motion2Video.duration - 0.001));
+      state.hasFrozenSourceFrame = false;
+      state.lastMotion2TriggerAt = performance.now();
+      state.fistCloseConfidence = 1;
+      state.holdRaiseBaseline = state.rawRaise;
+      state.holdTiltBaseline = getTrackedHandTilt(state.latestHands);
+      state.mode = 'transition12Hold';
+    });
+
+    transition21Video.addEventListener('ended', async () => {
+      if (state.mode !== 'transition21') return;
+
+      await seekVideo(transition21Video, Math.max(0, transition21Video.duration - 0.001));
+      state.transition21HoldStartedAt = performance.now();
+      state.transition21RaiseBaseline = state.rawRaise;
+      state.transition21TiltBaseline = getTrackedHandTilt(state.latestHands);
+      state.fistCloseConfidence = 0;
+      state.mode = 'transition21Hold';
+    });
+
+    resetBtn.addEventListener('click', async () => {
+      state.targetProgress = 0;
+      state.smoothProgress = 0;
+      state.fistCloseConfidence = 0;
+      state.motion2Triggered = false;
+      state.motion2CooldownUntil = 0;
+      state.lastMotion2TriggerAt = 0;
+      state.transitionBlendStartedAt = 0;
+      state.transition12BlendReadyAt = 0;
+      state.transition21BlendReadyAt = 0;
+      state.transitionPlaybackStartedAt = 0;
+      state.hasFrozenSourceFrame = false;
+      state.reversePlaybackStartedAt = 0;
+      state.reversePlaybackFromTime = 0;
+      state.holdRaiseBaseline = 0;
+      state.holdTiltBaseline = 0;
+      state.transition21HoldStartedAt = 0;
+      state.transition21RaiseBaseline = 0;
+      state.transition21TiltBaseline = 0;
+      state.mode = 'motion1';
+
+      sourceVideo.pause();
+      motion2Video.pause();
+      transition12Video.pause();
+      transition21Video.pause();
+
+      if (state.sourceReady) {
+        await seekVideo(sourceVideo, 0);
+      }
+      motion2Video.currentTime = 0;
+      transition12Video.currentTime = 0;
+      transition21Video.currentTime = 0;
+    });
+
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        width: 1280,
+        height: 720,
+        facingMode: 'user'
+      },
+      audio: false,
+    });
+
+    webcam.srcObject = stream;
+    await webcam.play();
+    webcam.style.display = 'block';
+    resizeWebcamOverlay();
+
+    const vision = await FilesetResolver.forVisionTasks(
+      'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm'
+    );
+
+    const handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: {
+        modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task'
+      },
+      runningMode: 'VIDEO',
+      numHands: 2,
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+
+    state.ready = true;
+    requestAnimationFrame(loop);
+
+    async function loop(now) {
+      if (state.rafPending) return;
+      state.rafPending = true;
+
+      updateTracking(now);
+      updateProgress();
+      await updateMainVideo();
+      await updatePlaybackState(now);
+      draw();
+      drawWebcamOverlay();
+      updateUi();
+
+      state.rafPending = false;
+      requestAnimationFrame(loop);
+    }
+
+    function updateTracking(now) {
+      if (!state.ready) return;
+      if (webcam.currentTime === state.lastWebcamTime) return;
+      state.lastWebcamTime = webcam.currentTime;
+
+      const result = handLandmarker.detectForVideo(webcam, now);
+
+      if (!result.landmarks || !result.landmarks.length) {
+        state.handDetected = false;
+        state.latestHands = [];
+        state.latestLandmarks = null;
+        state.rawRaise = 0;
+        state.targetProgress = lerp(state.targetProgress, 0, 0.08);
+
+        if (state.mode === 'motion1') {
+          state.fistCloseConfidence = Math.max(0, state.fistCloseConfidence - 0.12);
+          if (state.fistCloseConfidence < 0.18) {
+            state.motion2Triggered = false;
+          }
+        }
+
+        if (state.mode === 'transition12Hold') {
+          state.fistCloseConfidence = Math.max(0, state.fistCloseConfidence - 0.08);
+        }
+
+        return;
+      }
+
+      state.handDetected = true;
+      state.latestHands = result.landmarks;
+      state.latestLandmarks = result.landmarks[0];
+
+      const points = result.landmarks[0];
+      const wrist = points[0];
+      const middleMcp = points[9];
+
+      state.debug.wristY = wrist.y;
+      state.debug.middleY = middleMcp.y;
+
+      const vertical = wrist.y - middleMcp.y;
+      const minRaise = Number(minRaiseRange.value);
+      const sensitivity = Number(sensitivityRange.value);
+      const raise = clamp((vertical - minRaise) * 4.5 * sensitivity, 0, 1);
+
+      state.rawRaise = raise;
+      state.targetProgress = raise * Number(maxProgressRange.value);
+
+      if (state.mode === 'motion1' && state.latestHands.length > 0) {
+        const nowMs = performance.now();
+        const fistNow = state.latestHands.some((hand) => isFist(hand));
+
+        if (fistNow) {
+          state.fistCloseConfidence = Math.min(1, state.fistCloseConfidence + 0.18);
+        } else {
+          state.fistCloseConfidence = Math.max(0, state.fistCloseConfidence - 0.10);
+        }
+
+        const triggerLevel = Number(triggerLevelRange.value);
+        const cooledDown = nowMs >= state.motion2CooldownUntil;
+
+        if (
+          fistNow &&
+          state.fistCloseConfidence >= triggerLevel &&
+          !state.motion2Triggered &&
+          cooledDown
+        ) {
+          triggerMotion2();
+        }
+
+        if (!fistNow && state.fistCloseConfidence < 0.18) {
+          state.motion2Triggered = false;
+        }
+      } else if (state.mode === 'motion1') {
+        state.fistCloseConfidence = Math.max(0, state.fistCloseConfidence - 0.12);
+      }
+
+      if (state.mode === 'transition12Hold') {
+        const heldLongEnough = performance.now() - state.lastMotion2TriggerAt >= 180;
+        const fistHand = getTrackedFistHand(state.latestHands);
+        const fistNow = Boolean(fistHand);
+        const loweredEnough = state.rawRaise <= Math.max(0, state.holdRaiseBaseline - 0.06);
+        const tiltedDownEnough =
+          fistHand &&
+          getHandTilt(fistHand) >= state.holdTiltBaseline + 0.06;
+
+        if (fistNow) {
+          state.fistCloseConfidence = Math.min(1, state.fistCloseConfidence + 0.12);
+        } else {
+          state.fistCloseConfidence = Math.max(0, state.fistCloseConfidence - 0.06);
+        }
+
+        if (fistNow && heldLongEnough && (loweredEnough || tiltedDownEnough)) {
+          returnToMotion1();
+          return;
+        }
+
+        if (!fistNow && heldLongEnough && state.rawRaise >= Math.max(0.18, state.holdRaiseBaseline - 0.08)) {
+          triggerTransition21();
+          return;
+        }
+      }
+
+      if (state.mode === 'transition21Hold') {
+        const fistHand = getTrackedFistHand(state.latestHands);
+        const fistNow = Boolean(fistHand);
+        const holdSettled = performance.now() - state.transition21HoldStartedAt >= 120;
+        if (fistNow && holdSettled) {
+          triggerTransition12From21();
+        }
+      }
+    }
+
+    function updateProgress() {
+      const smoothing = Number(smoothRange.value);
+      state.smoothProgress = lerp(state.smoothProgress, state.targetProgress, smoothing);
+      state.smoothProgress = clamp(state.smoothProgress, 0, 1);
+    }
+
+    async function updateMainVideo() {
+      if (state.mode !== 'motion1') return;
+      if (!state.sourceReady || !sourceVideo.duration || state.isSeeking) return;
+
+      const targetTime = state.smoothProgress * sourceVideo.duration;
+      if (Math.abs(sourceVideo.currentTime - targetTime) < 0.016) return;
+
+      await seekVideo(sourceVideo, targetTime);
+    }
+
+    async function updatePlaybackState(now) {
+      if (state.mode === 'transition12') {
+        const elapsedSec = Math.max(0.001, (now - state.transitionPlaybackStartedAt) / 1000);
+        const transitionLeadInSec = Number(transitionOffsetRange.value);
+        const targetTime = Math.min(
+          Math.max(0, transition12Video.duration - 0.001),
+          transitionLeadInSec + elapsedSec
+        );
+
+        await seekVideo(transition12Video, targetTime);
+
+        if (transition12Video.duration && targetTime >= transition12Video.duration - 0.016) {
+          motion2Video.pause();
+          await seekVideo(transition12Video, Math.max(0, transition12Video.duration - 0.001));
+          await seekVideo(motion2Video, Math.max(0, motion2Video.duration - 0.001));
+          state.hasFrozenSourceFrame = false;
+          state.lastMotion2TriggerAt = performance.now();
+          state.fistCloseConfidence = 1;
+          state.holdRaiseBaseline = state.rawRaise;
+          state.holdTiltBaseline = getTrackedHandTilt(state.latestHands);
+          state.transitionPlaybackStartedAt = 0;
+          state.mode = 'transition12Hold';
+        }
+        return;
+      }
+
+      if (state.mode === 'transition21') {
+        const elapsedSec = Math.max(0.001, (now - state.transitionPlaybackStartedAt) / 1000);
+        const transitionLeadInSec = Number(transitionOffsetRange.value);
+        const targetTime = Math.min(
+          Math.max(0, transition21Video.duration - 0.001),
+          transitionLeadInSec + elapsedSec
+        );
+
+        await seekVideo(transition21Video, targetTime);
+
+        if (transition21Video.duration && targetTime >= transition21Video.duration - 0.016) {
+          await seekVideo(transition21Video, Math.max(0, transition21Video.duration - 0.001));
+          state.transition21HoldStartedAt = performance.now();
+          state.transition21RaiseBaseline = state.rawRaise;
+          state.transition21TiltBaseline = getTrackedHandTilt(state.latestHands);
+          state.fistCloseConfidence = 0;
+          state.transitionPlaybackStartedAt = 0;
+          state.mode = 'transition21Hold';
+        }
+        return;
+      }
+
+      if (state.mode === 'motion2Reverse') {
+        const elapsedSec = Math.max(0, (now - state.reversePlaybackStartedAt) / 1000);
+        const targetTime = Math.max(0, state.reversePlaybackFromTime - elapsedSec);
+
+        await seekVideo(motion2Video, targetTime);
+
+        if (targetTime <= 0.016) {
+          await finalizeReturnToMotion1();
+        }
+      }
+    }
+
+    function seekVideo(video, time) {
+      return new Promise((resolve) => {
+        const safeTime = clamp(time, 0, Math.max(0, video.duration || 0));
+        if (Math.abs((video.currentTime || 0) - safeTime) < 0.001) {
+          resolve();
+          return;
+        }
+
+        state.isSeeking = true;
+
+        const onSeeked = () => {
+          video.removeEventListener('seeked', onSeeked);
+          state.isSeeking = false;
+          resolve();
+        };
+
+        video.addEventListener('seeked', onSeeked, { once: true });
+        video.currentTime = safeTime;
+      });
+    }
+
+    async function triggerMotion2() {
+      if (!state.motion2Ready || !state.transition12Ready) return;
+      if (state.mode !== 'motion1') return;
+
+      state.motion2Triggered = true;
+      state.fistCloseConfidence = 0;
+      state.motion2CooldownUntil = performance.now() + Number(cooldownRange.value);
+      sourceVideo.pause();
+      motion2Video.pause();
+      transition21Video.pause();
+      transition12Video.pause();
+      captureMediaFrame(sourceVideo);
+
+      try {
+        await seekVideo(transition12Video, Number(transitionOffsetRange.value));
+        state.transitionBlendStartedAt = performance.now();
+        state.transition12BlendReadyAt = 0;
+        state.transition21BlendReadyAt = 0;
+        state.transitionPlaybackStartedAt = performance.now();
+        state.mode = 'transition12';
+      } catch (error) {
+        console.error('transition12 play failed:', error);
+        state.mode = 'motion1';
+      }
+    }
+
+    async function returnToMotion1() {
+      if (state.mode !== 'transition12Hold') return;
+
+      motion2Video.pause();
+      transition12Video.pause();
+      transition21Video.pause();
+      state.reversePlaybackStartedAt = performance.now();
+      state.reversePlaybackFromTime = Math.max(0, motion2Video.duration || motion2Video.currentTime || 0);
+
+      state.mode = 'motion2Reverse';
+    }
+
+    async function triggerTransition21() {
+      if (!state.transition21Ready) {
+        await finalizeReturnToMotion1();
+        return;
+      }
+      if (state.mode !== 'transition12Hold') return;
+
+      motion2Video.pause();
+      transition12Video.pause();
+      transition21Video.pause();
+      captureMediaFrame(transition12Video);
+
+      try {
+        await seekVideo(transition21Video, Number(transitionOffsetRange.value));
+        state.transitionBlendStartedAt = performance.now();
+        state.transition21BlendReadyAt = 0;
+        state.transitionPlaybackStartedAt = performance.now();
+        state.mode = 'transition21';
+      } catch (error) {
+        console.error('transition21 play failed:', error);
+        await finalizeReturnToMotion1();
+      }
+    }
+
+    async function triggerTransition12From21() {
+      if (!state.transition12Ready) return;
+      if (state.mode !== 'transition21Hold') return;
+
+      motion2Video.pause();
+      transition12Video.pause();
+      transition21Video.pause();
+      captureMediaFrame(transition21Video);
+
+      try {
+        await seekVideo(transition12Video, Number(transitionOffsetRange.value));
+        state.transitionBlendStartedAt = performance.now();
+        state.transition12BlendReadyAt = 0;
+        state.transition21BlendReadyAt = 0;
+        state.transitionPlaybackStartedAt = performance.now();
+        state.mode = 'transition12';
+      } catch (error) {
+        console.error('transition12 replay failed:', error);
+        await finalizeReturnToMotion1();
+      }
+    }
+
+    async function finalizeReturnToMotion1() {
+      state.mode = 'motion1';
+      state.motion2Triggered = true;
+      state.fistCloseConfidence = 0;
+      state.reversePlaybackStartedAt = 0;
+      state.reversePlaybackFromTime = 0;
+      state.holdRaiseBaseline = 0;
+      state.holdTiltBaseline = 0;
+      state.transition21HoldStartedAt = 0;
+      state.transition21RaiseBaseline = 0;
+      state.transition21TiltBaseline = 0;
+      state.transition12BlendReadyAt = 0;
+      state.transition21BlendReadyAt = 0;
+      state.transitionPlaybackStartedAt = 0;
+
+      if (state.sourceReady && sourceVideo.duration) {
+        const returnTime = state.smoothProgress * sourceVideo.duration;
+        await seekVideo(sourceVideo, returnTime);
+      }
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      grad.addColorStop(0, '#18181b');
+      grad.addColorStop(1, '#070708');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      if (state.mode === 'transition12') {
+        drawTransition12Blend();
+      } else if (state.mode === 'transition21') {
+        drawTransition21Blend();
+      } else {
+        let activeVideo = null;
+
+        if (state.mode === 'transition12Hold') {
+          activeVideo = transition12Video;
+        } else if (state.mode === 'transition21Hold') {
+          activeVideo = transition21Video;
+        } else if (state.mode === 'motion2Reverse') {
+          activeVideo = motion2Video;
+        } else {
+          activeVideo = sourceVideo;
+        }
+
+        if (activeVideo && activeVideo.videoWidth > 0 && activeVideo.videoHeight > 0) {
+          drawContain(activeVideo, canvas.width * 0.60, canvas.height * 0.5, canvas.width * 0.84, canvas.height * 0.92);
+        } else {
+          drawPlaceholder();
+        }
+      }
+
+      drawSoftShadow();
+    }
+
+    function drawTransition12Blend() {
+      drawTransitionBlend(transition12Video, 'transition12BlendReadyAt');
+    }
+
+    function drawTransition21Blend() {
+      drawTransitionBlend(transition21Video, 'transition21BlendReadyAt');
+    }
+
+    function drawTransitionBlend(video, readyAtKey) {
+      const transitionOffset = Number(transitionOffsetRange.value);
+      const frameReady =
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0 &&
+        video.currentTime >= Math.max(0.01, transitionOffset * 0.5);
+
+      if (frameReady && state[readyAtKey] === 0) {
+        state[readyAtKey] = performance.now();
+      }
+
+      const blendDurationMs = video === transition21Video
+        ? Number(blend21Range.value)
+        : Number(blend12Range.value);
+      const blendStartAt = state[readyAtKey] || state.transitionBlendStartedAt;
+      const blend = state[readyAtKey]
+        ? clamp((performance.now() - blendStartAt) / blendDurationMs, 0, 1)
+        : 0;
+      const cx = canvas.width * 0.60;
+      const cy = canvas.height * 0.5;
+      const maxW = canvas.width * 0.84;
+      const maxH = canvas.height * 0.92;
+      let drewAny = false;
+
+      if (state.hasFrozenSourceFrame && blend < 1) {
+        ctx.save();
+        ctx.globalAlpha = 1 - blend;
+        drawContain(frozenFrameCanvas, cx, cy, maxW, maxH);
+        ctx.restore();
+        drewAny = true;
+      }
+
+      if (frameReady && video.videoWidth > 0 && video.videoHeight > 0) {
+        ctx.save();
+        ctx.globalAlpha = drewAny ? blend : 1;
+        drawContain(video, cx, cy, maxW, maxH);
+        ctx.restore();
+        drewAny = true;
+      }
+
+      if (!drewAny) {
+        if (state.hasFrozenSourceFrame) {
+          drawContain(frozenFrameCanvas, cx, cy, maxW, maxH);
+        } else {
+          drawPlaceholder();
+        }
+      }
+    }
+
+    function captureMediaFrame(media) {
+      const mediaWidth = media.videoWidth || media.width;
+      const mediaHeight = media.videoHeight || media.height;
+
+      if (!mediaWidth || !mediaHeight) {
+        state.hasFrozenSourceFrame = false;
+        return;
+      }
+
+      frozenFrameCanvas.width = mediaWidth;
+      frozenFrameCanvas.height = mediaHeight;
+      frozenFrameCtx.clearRect(0, 0, frozenFrameCanvas.width, frozenFrameCanvas.height);
+      frozenFrameCtx.drawImage(media, 0, 0, frozenFrameCanvas.width, frozenFrameCanvas.height);
+      state.hasFrozenSourceFrame = true;
+    }
+
+    function drawContain(media, cx, cy, maxW, maxH) {
+      const mediaWidth = media.videoWidth || media.width;
+      const mediaHeight = media.videoHeight || media.height;
+      const mediaRatio = mediaWidth / mediaHeight;
+      const boxRatio = maxW / maxH;
+
+      let drawW;
+      let drawH;
+
+      if (mediaRatio > boxRatio) {
+        drawW = maxW;
+        drawH = drawW / mediaRatio;
+      } else {
+        drawH = maxH;
+        drawW = drawH * mediaRatio;
+      }
+
+      const x = cx - drawW / 2;
+      const y = cy - drawH / 2;
+      ctx.drawImage(media, x, y, drawW, drawH);
+    }
+
+    function drawPlaceholder() {
+      ctx.save();
+      ctx.translate(canvas.width * 0.60, canvas.height * 0.5);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      roundRect(ctx, -320, -320, 640, 640, 32);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.font = '18px Inter, Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('video not loaded', 0, 8);
+      ctx.restore();
+    }
+
+    function drawSoftShadow() {
+      ctx.save();
+      ctx.translate(canvas.width * 0.60, canvas.height * 0.84);
+      ctx.scale(2.1, 0.42);
+      ctx.beginPath();
+      ctx.arc(0, 0, 220, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
+      ctx.filter = 'blur(30px)';
+      ctx.fill();
+      ctx.restore();
+      ctx.filter = 'none';
+    }
+
+    function resizeWebcamOverlay() {
+      const rect = webcam.getBoundingClientRect();
+      webcamOverlay.width = Math.max(1, Math.floor(rect.width));
+      webcamOverlay.height = Math.max(1, Math.floor(rect.height));
+      webcamOverlay.style.position = 'fixed';
+      webcamOverlay.style.right = '28px';
+      webcamOverlay.style.bottom = '28px';
+      webcamOverlay.style.width = `${rect.width}px`;
+      webcamOverlay.style.height = `${rect.height}px`;
+      webcamOverlay.style.borderRadius = '18px';
+      webcamOverlay.style.zIndex = '31';
+      webcamOverlay.style.pointerEvents = 'none';
+      webcamOverlay.style.overflow = 'hidden';
+    }
+
+    function drawWebcamOverlay() {
+      if (webcamOverlay.width === 0 || webcamOverlay.height === 0) return;
+
+      webcamOverlayCtx.clearRect(0, 0, webcamOverlay.width, webcamOverlay.height);
+      webcamOverlayCtx.save();
+      webcamOverlayCtx.translate(webcamOverlay.width, 0);
+      webcamOverlayCtx.scale(-1, 1);
+      webcamOverlayCtx.drawImage(webcam, 0, 0, webcamOverlay.width, webcamOverlay.height);
+
+      if (state.latestHands.length > 0) {
+        for (const hand of state.latestHands) {
+          drawHandConnections(webcamOverlayCtx, hand, webcamOverlay.width, webcamOverlay.height);
+          drawHandPoints(webcamOverlayCtx, hand, webcamOverlay.width, webcamOverlay.height);
+        }
+      }
+
+      webcamOverlayCtx.restore();
+    }
+
+    function drawHandConnections(context, points, w, h) {
+      const connections = [
+        [0,1],[1,2],[2,3],[3,4],
+        [0,5],[5,6],[6,7],[7,8],
+        [5,9],[9,10],[10,11],[11,12],
+        [9,13],[13,14],[14,15],[15,16],
+        [13,17],[17,18],[18,19],[19,20],
+        [0,17]
+      ];
+
+      context.strokeStyle = 'rgba(175, 255, 200, 0.95)';
+      context.lineWidth = 2;
+      context.beginPath();
+
+      for (const [a, b] of connections) {
+        context.moveTo(points[a].x * w, points[a].y * h);
+        context.lineTo(points[b].x * w, points[b].y * h);
+      }
+
+      context.stroke();
+    }
+
+    function drawHandPoints(context, points, w, h) {
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        context.beginPath();
+        context.arc(p.x * w, p.y * h, i === 0 ? 5 : 3.2, 0, Math.PI * 2);
+        context.fillStyle = i === 0 ? 'rgba(255,255,255,1)' : 'rgba(255,214,120,0.95)';
+        context.fill();
+      }
+    }
+
+    function getTrackedFistHand(hands) {
+      return hands.find((hand) => isFist(hand)) || null;
+    }
+
+    function getTrackedHandTilt(hands) {
+      const hand = getTrackedFistHand(hands) || hands[0] || null;
+      return hand ? getHandTilt(hand) : 0;
+    }
+
+    function getHandTilt(points) {
+      const wrist = points[0];
+      const middleMcp = points[9];
+      const dx = middleMcp.x - wrist.x;
+      const dy = middleMcp.y - wrist.y;
+      const distance = Math.hypot(dx, dy) || 1;
+
+      // Larger values mean the hand axis is pointing more downward on screen.
+      return dy / distance;
+    }
+
+    function isFist(points) {
+      const wrist = points[0];
+      const tipIds = [8, 12, 16, 20];
+      const pipIds = [6, 10, 14, 18];
+
+      let curled = 0;
+
+      for (let i = 0; i < tipIds.length; i++) {
+        const tip = points[tipIds[i]];
+        const pip = points[pipIds[i]];
+
+        const tipToWrist = Math.hypot(tip.x - wrist.x, tip.y - wrist.y);
+        const pipToWrist = Math.hypot(pip.x - wrist.x, pip.y - wrist.y);
+
+        if (tipToWrist < pipToWrist * 1.02) {
+          curled++;
+        }
+      }
+
+      const thumbTip = points[4];
+      const thumbIp = points[3];
+      const thumbFolded = Math.hypot(thumbTip.x - wrist.x, thumbTip.y - wrist.y) <
+                          Math.hypot(thumbIp.x - wrist.x, thumbIp.y - wrist.y) * 1.08;
+
+      return curled >= 3 || (curled >= 2 && thumbFolded);
+    }
+
+    function updateUi() {
+      const handText = state.handDetected ? `hands ${state.latestHands.length}` : 'no hand';
+      const videoText = state.sourceReady ? 'video ready' : 'waiting for motion.mp4';
+      const modeText = `mode ${state.mode}`;
+
+      stats.textContent =
+        `${handText}\n${videoText}\n${modeText}\nraise ${state.rawRaise.toFixed(2)}\nprogress ${state.smoothProgress.toFixed(2)}\ncloseConfidence ${state.fistCloseConfidence.toFixed(2)}`;
+    }
+
+    function roundRect(ctx, x, y, width, height, radius) {
+      const r = Math.min(radius, width / 2, height / 2);
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + width, y, x + width, y + height, r);
+      ctx.arcTo(x + width, y + height, x, y + height, r);
+      ctx.arcTo(x, y + height, x, y, r);
+      ctx.arcTo(x, y, x + width, y, r);
+      ctx.closePath();
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function clamp(v, min, max) {
+      return Math.max(min, Math.min(max, v));
+    }
+  </script>
+</body>
+</html>
